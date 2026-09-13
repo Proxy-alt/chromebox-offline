@@ -1,8 +1,12 @@
 name: Sync UEFI Full ROMs
 
 on:
+  workflow_run:
+    workflows: ["Sync Device DB from MrChromebox"]
+    types:
+      - completed
   schedule:
-    - cron: '0 0 * * *'  # Daily at midnight UTC
+    - cron: '30 2 * * *'  # Daily fallback, offset from the sync chain above
   workflow_dispatch:
 
 permissions:
@@ -16,377 +20,121 @@ jobs:
     - name: Checkout repository
       uses: actions/checkout@v4
 
-    - name: Prepare directories
-      run: mkdir -p fullrom
+    - name: Ensure zstd is available
+      run: command -v zstd >/dev/null || (sudo apt-get update && sudo apt-get install -y zstd)
 
-    - name: Download and verify ROMs
-      id: sync
+    - name: Restore current archive generation from fullrom-archive branch
+      run: |
+        set -euo pipefail
+        mkdir -p fullrom
+        if git fetch origin fullrom-archive 2>/dev/null; then
+          echo "Restoring previous fullrom.tar.zst to diff against"
+          git show FETCH_HEAD:fullrom.tar.zst > fullrom.tar.zst
+          zstd -dc --long=30 fullrom.tar.zst | tar -C fullrom -xf -
+          echo "Restored $(ls fullrom | wc -l) existing ROM(s)"
+        else
+          echo "No fullrom-archive branch yet; starting fresh"
+        fi
+
+    - name: Resolve current board/ROM list from sources.sh + device-db.sh
+      id: resolve
       run: |
         set -e
-        base_url="https://www.mrchromebox.tech/files/firmware/full_rom/"
+        chmod +x ./download-fullrom.sh
+        # download-fullrom.sh reads sources.sh/device-db.sh from this checkout
+        # (it detects the .git dir) and prints the URL for every board's
+        # current release image, honoring per-board FW_HOTFIX overrides.
+        ./download-fullrom.sh --all --dry-run --outdir /tmp/fullrom-dryrun > /tmp/fullrom-urls.log
+        grep '^https://' /tmp/fullrom-urls.log > /tmp/fullrom-urls.txt || true
+        echo "Resolved $(wc -l < /tmp/fullrom-urls.txt) board ROM(s) from upstream metadata"
 
-        files=(
-        "coreboot_edk2-butterfly-mrchromebox_20250427.rom"
-        "coreboot_edk2-lumpy-mrchromebox_20250427.rom"
-        "coreboot_edk2-link-mrchromebox_20250427.rom"
-        "coreboot_edk2-parrot-mrchromebox_20250427.rom"
-        "coreboot_edk2-stout-mrchromebox_20250427.rom"
-        "coreboot_edk2-stumpy-mrchromebox_20250427.rom"
-        "coreboot_edk2-falco-mrchromebox_20250427.rom"
-        "coreboot_edk2-leon-mrchromebox_20250427.rom"    
-        "coreboot_edk2-domika-mrchromebox_20250820.rom"
-        "coreboot_edk2-domilly-mrchromebox_20250820.rom"
-        "coreboot_edk2-domiso-mrchromebox_20250820.rom"
-        "coreboot_edk2-gallida360-mrchromebox_20250820.rom"
-        "coreboot_edk2-gana-mrchromebox_20250820.rom"
-        "coreboot_edk2-glassway-mrchromebox_20250820.rom"
-        "coreboot_edk2-gothrax-mrchromebox_20250820.rom"
-        "coreboot_edk2-gothraxcs-mrchromebox_20250820.rom"
-        "coreboot_edk2-guren-mrchromebox_20250820.rom"
-        "coreboot_edk2-hideo-mrchromebox_20250820.rom"
-        "coreboot_edk2-mccloud-mrchromebox_20250427.rom"
-        "coreboot_edk2-monroe-mrchromebox_20250427.rom"
-        "coreboot_edk2-panther-mrchromebox_20250427.rom"
-        "coreboot_edk2-peppy-mrchromebox_20250427.rom"
-        "coreboot_edk2-tricky-mrchromebox_20250427.rom"
-        "coreboot_edk2-wolf-mrchromebox_20250427.rom"
-        "coreboot_edk2-zako-mrchromebox_20250427.rom"
-        "coreboot_edk2-auron_paine-mrchromebox_20250427.rom"
-        "coreboot_edk2-auron_yuna-mrchromebox_20250427.rom"
-        "coreboot_edk2-buddy-mrchromebox_20250427.rom"
-        "coreboot_edk2-gandof-mrchromebox_20250427.rom"
-        "coreboot_edk2-guado-mrchromebox_20250427.rom"
-        "coreboot_edk2-lulu-mrchromebox_20250427.rom"
-        "coreboot_edk2-rikku-mrchromebox_20250427.rom"
-        "coreboot_edk2-samus-mrchromebox_20250427.rom"
-        "coreboot_edk2-tidus-mrchromebox_20250427.rom"
-        "coreboot_edk2-banjo-mrchromebox_20250427.rom"
-        "coreboot_edk2-candy-mrchromebox_20250427.rom"
-        "coreboot_edk2-omniknight-mrchromebox_20250828.rom"
-        coreboot_edk2-awasuki-mrchromebox_20250830.rom"
-        "coreboot_edk2-dexi-mrchromebox_20250830.rom"
-        "coreboot_edk2-dita-mrchromebox_20250830.rom"
-        "coreboot_edk2-awadoron-mrchromebox_20250830.rom"
-        "coreboot_edk2-crota360-mrchromebox_20250912.rom"
-        "coreboot_edk2-clapper-mrchromebox_20250427.rom"
-        "coreboot_edk2-enguarde-mrchromebox_20250427.rom"
-        "coreboot_edk2-glimmer-mrchromebox_20250427.rom"
-        "coreboot_edk2-gnawty-mrchromebox_20250427.rom"
-        "coreboot_edk2-heli-mrchromebox_20250427.rom"
-        "coreboot_edk2-kip-mrchromebox_20250427.rom"
-        "coreboot_edk2-ninja-mrchromebox_20250427.rom"
-        "coreboot_edk2-orco-mrchromebox_20250427.rom"
-        "coreboot_edk2-quawks-mrchromebox_20250427.rom"
-        "coreboot_edk2-squawks-mrchromebox_20250427.rom"
-        "coreboot_edk2-sumo-mrchromebox_20250427.rom"
-        "coreboot_edk2-swanky-mrchromebox_20250427.rom"
-        "coreboot_edk2-winky-mrchromebox_20250427.rom"
-        "coreboot_edk2-banon-mrchromebox_20250427.rom"
-        "coreboot_edk2-celes-mrchromebox_20250427.rom"
-        "coreboot_edk2-cyan-mrchromebox_20250427.rom"
-        "coreboot_edk2-edgar-mrchromebox_20250427.rom"
-        "coreboot_edk2-kefka-mrchromebox_20250427.rom"
-        "coreboot_edk2-reks-mrchromebox_20250427.rom"
-        "coreboot_edk2-relm-mrchromebox_20250427.rom"
-        "coreboot_edk2-setzer-mrchromebox_20250427.rom"
-        "coreboot_edk2-terra-mrchromebox_20250427.rom"
-        "coreboot_edk2-ultima-mrchromebox_20250427.rom"
-        "coreboot_edk2-wizpig-mrchromebox_20250427.rom"
-        "coreboot_edk2-asuka-mrchromebox_20250427.rom"
-        "coreboot_edk2-caroline-mrchromebox_20250427.rom"
-        "coreboot_edk2-cave-mrchromebox_20250427.rom"
-        "coreboot_edk2-chell-mrchromebox_20250427.rom"
-        "coreboot_edk2-lars-mrchromebox_20250427.rom"
-        "coreboot_edk2-sentry-mrchromebox_20250427.rom"
-        "coreboot_edk2-atlas-mrchromebox_20250427.rom"
-        "coreboot_edk2-endeavour-mrchromebox_20250427.rom"
-        "coreboot_edk2-eve-mrchromebox_20250427.rom"
-        "coreboot_edk2-fizz-mrchromebox_20250427.rom"
-        "coreboot_edk2-karma-mrchromebox_20250427.rom"
-        "coreboot_edk2-leona-mrchromebox_20250427.rom"
-        "coreboot_edk2-nami-mrchromebox_20250427.rom"
-        "coreboot_edk2-nautilus-mrchromebox_20250427.rom"
-        "coreboot_edk2-nocturne-mrchromebox_20250427.rom"
-        "coreboot_edk2-shyvana-mrchromebox_20250427.rom"
-        "coreboot_edk2-soraka-mrchromebox_20250427.rom"
-        "coreboot_edk2-astronaut-mrchromebox_20250430.rom"
-        "coreboot_edk2-babymega-mrchromebox_20250430.rom"
-        "coreboot_edk2-babytiger-mrchromebox_20250430.rom"
-        "coreboot_edk2-blacktip-mrchromebox_20250430.rom"
-        "coreboot_edk2-blue-mrchromebox_20250430.rom"
-        "coreboot_edk2-bruce-mrchromebox_20250430.rom"
-        "coreboot_edk2-coral-mrchromebox_20250430.rom"
-        "coreboot_edk2-electro-mrchromebox_20250430.rom"
-        "coreboot_edk2-epaulette-mrchromebox_20250430.rom"
-        "coreboot_edk2-lava-mrchromebox_20250430.rom"
-        "coreboot_edk2-nasher-mrchromebox_20250430.rom"
-        "coreboot_edk2-nasher360-mrchromebox_20250430.rom"
-        "coreboot_edk2-pyro-mrchromebox_20250430.rom"
-        "coreboot_edk2-rabbid-mrchromebox_20250430.rom"
-        "coreboot_edk2-reef-mrchromebox_20250430.rom"
-        "coreboot_edk2-robo-mrchromebox_20250430.rom"
-        "coreboot_edk2-robo360-mrchromebox_20250430.rom"
-        "coreboot_edk2-sand-mrchromebox_20250430.rom"
-        "coreboot_edk2-santa-mrchromebox_20250430.rom"
-        "coreboot_edk2-snappy-mrchromebox_20250430.rom"
-        "coreboot_edk2-whitetip-mrchromebox_20250430.rom"
-        "coreboot_edk2-ampton-mrchromebox_20250430.rom"
-        "coreboot_edk2-apel-mrchromebox_20250430.rom"
-        "coreboot_edk2-bloog-mrchromebox_20250430.rom"
-        "coreboot_edk2-blooglet-mrchromebox_20250430.rom"
-        "coreboot_edk2-blooguard-mrchromebox_20250430.rom"
-        "coreboot_edk2-blorb-mrchromebox_20250430.rom"
-        "coreboot_edk2-bluebird-mrchromebox_20250430.rom"
-        "coreboot_edk2-bobba-mrchromebox_20250430.rom"
-        "coreboot_edk2-bobba360-mrchromebox_20250430.rom"
-        "coreboot_edk2-casta-mrchromebox_20250430.rom"
-        "coreboot_edk2-dood-mrchromebox_20250521.rom"
-        "coreboot_edk2-dorp-mrchromebox_20250430.rom"
-        "coreboot_edk2-droid-mrchromebox_20250430.rom"
-        "coreboot_edk2-fleex-mrchromebox_20250430.rom"
-        "coreboot_edk2-foob-mrchromebox_20250521.rom"
-        "coreboot_edk2-foob360-mrchromebox_20250521.rom"
-        "coreboot_edk2-garfour-mrchromebox_20250430.rom"
-        "coreboot_edk2-garg-mrchromebox_20250430.rom"
-        "coreboot_edk2-garg360-mrchromebox_20250430.rom"
-        "coreboot_edk2-grabbiter-mrchromebox_20250430.rom"
-        "coreboot_edk2-laser-mrchromebox_20250430.rom"
-        "coreboot_edk2-laser14-mrchromebox_20250430.rom"
-        "coreboot_edk2-lick-mrchromebox_20250430.rom"
-        "coreboot_edk2-meep-mrchromebox_20250430.rom"
-        "coreboot_edk2-mimrock-mrchromebox_20250430.rom"
-        "coreboot_edk2-nospike-mrchromebox_20250430.rom"
-        "coreboot_edk2-orbatrix-mrchromebox_20250430.rom"
-        "coreboot_edk2-phaser-mrchromebox_20250430.rom"
-        "coreboot_edk2-phaser360-mrchromebox_20250430.rom"
-        "coreboot_edk2-phaser360s-mrchromebox_20250430.rom"
-        "coreboot_edk2-sparky-mrchromebox_20250430.rom"
-        "coreboot_edk2-sparky360-mrchromebox_20250430.rom"
-        "coreboot_edk2-vorticon-mrchromebox_20250430.rom"
-        "coreboot_edk2-vortininja-mrchromebox_20250430.rom"
-        "coreboot_edk2-akemi-mrchromebox_20250427.rom"
-        "coreboot_edk2-ambassador-mrchromebox_20250502.rom"
-        "coreboot_edk2-dooly-mrchromebox_20250502.rom"
-        "coreboot_edk2-dragonair-mrchromebox_20250427.rom"
-        "coreboot_edk2-drallion-mrchromebox_20250427.rom"
-        "coreboot_edk2-dratini-mrchromebox_20250427.rom"
-        "coreboot_edk2-duffy-mrchromebox_20250502.rom"
-        "coreboot_edk2-faffy-mrchromebox_20250502.rom"
-        "coreboot_edk2-genesis-mrchromebox_20250502.rom"
-        "coreboot_edk2-helios-mrchromebox_20250427.rom"
-        "coreboot_edk2-jinlon-mrchromebox_20250427.rom"
-        "coreboot_edk2-kaisa-mrchromebox_20250502.rom"
-        "coreboot_edk2-kindred-mrchromebox_20250427.rom"
-        "coreboot_edk2-kled-mrchromebox_20250427.rom"
-        "coreboot_edk2-kohaku-mrchromebox_20250427.rom"
-        "coreboot_edk2-moonbuggy-mrchromebox_20250521.rom"
-        "coreboot_edk2-nightfury-mrchromebox_20250427.rom"
-        "coreboot_edk2-noibat-mrchromebox_20250502.rom"
-        "coreboot_edk2-scout-mrchromebox_20250521.rom"
-        "coreboot_edk2-wyvern-mrchromebox_20250502.rom"
-        "coreboot_edk2-chronicler-mrchromebox_20250427.rom"
-        "coreboot_edk2-collis-mrchromebox_20250427.rom"
-        "coreboot_edk2-copano-mrchromebox_20250427.rom"
-        "coreboot_edk2-delbin-mrchromebox_20250427.rom"
-        "coreboot_edk2-drobit-mrchromebox_20250427.rom"
-        "coreboot_edk2-eldrid-mrchromebox_20250427.rom"
-        "coreboot_edk2-elemi-mrchromebox_20250427.rom"
-        "coreboot_edk2-lillipup-mrchromebox_20250427.rom"
-        "coreboot_edk2-lindar-mrchromebox_20250427.rom"
-        "coreboot_edk2-voema-mrchromebox_20250427.rom"
-        "coreboot_edk2-volet-mrchromebox_20250427.rom"
-        "coreboot_edk2-volta-mrchromebox_20250427.rom"
-        "coreboot_edk2-voxel-mrchromebox_20250427.rom"
-        "coreboot_edk2-beadrix-mrchromebox_20250427.rom"
-        "coreboot_edk2-beetley-mrchromebox_20250427.rom"
-        "coreboot_edk2-blipper-mrchromebox_20250427.rom"
-        "coreboot_edk2-bookem-mrchromebox_20250427.rom"
-        "coreboot_edk2-boten-mrchromebox_20250427.rom"
-        "coreboot_edk2-botenflex-mrchromebox_20250427.rom"
-        "coreboot_edk2-boxy-mrchromebox_20250427.rom"
-        "coreboot_edk2-bugzzy-mrchromebox_20250427.rom"
-        "coreboot_edk2-cret-mrchromebox_20250427.rom"
-        "coreboot_edk2-cret360-mrchromebox_20250427.rom"
-        "coreboot_edk2-dexi-mrchromebox_20250427.rom"
-        "coreboot_edk2-drawcia-mrchromebox_20250427.rom"
-        "coreboot_edk2-drawlat-mrchromebox_20250427.rom"
-        "coreboot_edk2-drawman-mrchromebox_20250427.rom"
-        "coreboot_edk2-drawper-mrchromebox_20250427.rom"
-        "coreboot_edk2-galith-mrchromebox_20250427.rom"
-        "coreboot_edk2-galith360-mrchromebox_20250427.rom"
-        "coreboot_edk2-gallop-mrchromebox_20250427.rom"
-        "coreboot_edk2-galnat-mrchromebox_20250427.rom"
-        "coreboot_edk2-galnat360-mrchromebox_20250427.rom"
-        "coreboot_edk2-galtic-mrchromebox_20250427.rom"
-        "coreboot_edk2-galtic360-mrchromebox_20250427.rom"
-        "coreboot_edk2-kracko-mrchromebox_20250427.rom"
-        "coreboot_edk2-kracko360-mrchromebox_20250427.rom"
-        "coreboot_edk2-landia-mrchromebox_20250427.rom"
-        "coreboot_edk2-landrid-mrchromebox_20250427.rom"
-        "coreboot_edk2-lantis-mrchromebox_20250427.rom"
-        "coreboot_edk2-madoo-mrchromebox_20250427.rom"
-        "coreboot_edk2-magister-mrchromebox_20250427.rom"
-        "coreboot_edk2-maglet-mrchromebox_20250427.rom"
-        "coreboot_edk2-maglia-mrchromebox_20250427.rom"
-        "coreboot_edk2-maglith-mrchromebox_20250427.rom"
-        "coreboot_edk2-magma-mrchromebox_20250427.rom"
-        "coreboot_edk2-magolor-mrchromebox_20250427.rom"
-        "coreboot_edk2-magneto-mrchromebox_20250427.rom"
-        "coreboot_edk2-magpie-mrchromebox_20250427.rom"
-        "coreboot_edk2-metaknight-mrchromebox_20250427.rom"
-        "coreboot_edk2-palutena-mrchromebox_20250427.rom"
-        "coreboot_edk2-pasara-mrchromebox_20250427.rom"
-        "coreboot_edk2-peezer-mrchromebox_20250427.rom"
-        "coreboot_edk2-pirette-mrchromebox_20250427.rom"
-        "coreboot_edk2-pirika-mrchromebox_20250427.rom"
-        "coreboot_edk2-sasuke-mrchromebox_20250427.rom"
-        "coreboot_edk2-sasukette-mrchromebox_20250427.rom"
-        "coreboot_edk2-storo-mrchromebox_20250427.rom"
-        "coreboot_edk2-storo360-mrchromebox_20250427.rom"
-        "coreboot_edk2-taranza-mrchromebox_20250427.rom"
-        "coreboot_edk2-anahera-mrchromebox_20250427.rom"
-        "coreboot_edk2-banshee-mrchromebox_20250427.rom"
-        "coreboot_edk2-crota-mrchromebox_20250427.rom"
-        "coreboot_edk2-dochi-mrchromebox_20250427.rom"
-        "coreboot_edk2-felwinter-mrchromebox_20250427.rom"
-        "coreboot_edk2-gimble-mrchromebox_20250427.rom"
-        "coreboot_edk2-kano-mrchromebox_20250427.rom"
-        "coreboot_edk2-marasov-mrchromebox_20250427.rom"
-        "coreboot_edk2-mithrax-mrchromebox_20250427.rom"
-        "coreboot_edk2-omnigul-mrchromebox_20250427.rom"
-        "coreboot_edk2-osiris-mrchromebox_20250427.rom"
-        "coreboot_edk2-primus-mrchromebox_20250427.rom"
-        "coreboot_edk2-redrix-mrchromebox_20250427.rom"
-        "coreboot_edk2-redrix4es-mrchromebox_20250427.rom"
-        "coreboot_edk2-taeko-mrchromebox_20250427.rom"
-        "coreboot_edk2-taniks-mrchromebox_20250427.rom"
-        "coreboot_edk2-vell-mrchromebox_20250427.rom"
-        "coreboot_edk2-volmar-mrchromebox_20250427.rom"
-        "coreboot_edk2-zavala-mrchromebox_20250427.rom"
-        "coreboot_edk2-constitution-mrchromebox_20250427.rom"
-        "coreboot_edk2-intrepid-mrchromebox_20250427.rom"
-        "coreboot_edk2-gladios-mrchromebox_20250427.rom"
-        "coreboot_edk2-kinox-mrchromebox_20250427.rom"
-        "coreboot_edk2-kuldax-mrchromebox_20250427.rom"
-        "coreboot_edk2-lisbon-mrchromebox_20250427.rom"
-        "coreboot_edk2-moli-mrchromebox_20250427.rom"
-        "coreboot_edk2-anraggar-mrchromebox_20250427.rom"
-        "coreboot_edk2-anraggar360-mrchromebox_20250427.rom"
-        "coreboot_edk2-craask-mrchromebox_20250427.rom"
-        "coreboot_edk2-craaskana-mrchromebox_20250427.rom"
-        "coreboot_edk2-craaskbowl-mrchromebox_20250427.rom"
-        "coreboot_edk2-craaskino-mrchromebox_20250427.rom"
-        "coreboot_edk2-craaskov-mrchromebox_20250427.rom"
-        "coreboot_edk2-craaskvin-mrchromebox_20250427.rom"
-        "coreboot_edk2-craasneto-mrchromebox_20250427.rom"
-        "coreboot_edk2-craaswell-mrchromebox_20250528.rom"
-        "coreboot_edk2-joxer-mrchromebox_20250427.rom"
-        "coreboot_edk2-nereid-mrchromebox_20250427.rom"
-        "coreboot_edk2-nivviks-mrchromebox_20250427.rom"
-        "coreboot_edk2-pujjo-mrchromebox_20250427.rom"
-        "coreboot_edk2-pujjo1e-mrchromebox_20250505.rom"
-        "coreboot_edk2-pujjoflex-mrchromebox_20250427.rom"
-        "coreboot_edk2-pujjoga-mrchromebox_20250613.rom"
-        "coreboot_edk2-pujjogatwin-mrchromebox_20250613.rom"
-        "coreboot_edk2-pujjoteen-mrchromebox_20250427.rom"
-        "coreboot_edk2-pujjoteen15w-mrchromebox_20250427.rom"
-        "coreboot_edk2-quandiso-mrchromebox_20250427.rom"
-        "coreboot_edk2-quandiso360-mrchromebox_20250427.rom"
-        "coreboot_edk2-riven-mrchromebox_20250528.rom"
-        "coreboot_edk2-rudriks-mrchromebox_20250528.rom"
-        "coreboot_edk2-uldren-mrchromebox_20250427.rom"
-        "coreboot_edk2-uldren360-mrchromebox_20250427.rom"
-        "coreboot_edk2-xivu-mrchromebox_20250427.rom"
-        "coreboot_edk2-xivu360-mrchromebox_20250427.rom"
-        "coreboot_edk2-yahiko-mrchromebox_20250427.rom"
-        "coreboot_edk2-yavijo-mrchromebox_20250427.rom"
-        "coreboot_edk2-yaviks-mrchromebox_20250505.rom"
-        "coreboot_edk2-yavikso-mrchromebox_20250427.rom"
-        "coreboot_edk2-yavilla-mrchromebox_20250427.rom"
-        "coreboot_edk2-yavilly-mrchromebox_20250427.rom"
-        "coreboot_edk2-aleena-mrchromebox_20250427.rom"
-        "coreboot_edk2-barla-mrchromebox_20250427.rom"
-        "coreboot_edk2-careena-mrchromebox_20250427.rom"
-        "coreboot_edk2-kasumi-mrchromebox_20250427.rom"
-        "coreboot_edk2-liara-mrchromebox_20250427.rom"
-        "coreboot_edk2-treeya-mrchromebox_20250427.rom"
-        "coreboot_edk2-berknip-mrchromebox_20250427.rom"
-        "coreboot_edk2-dirinboz-mrchromebox_20250427.rom"
-        "coreboot_edk2-ezkinil-mrchromebox_20250427.rom"
-        "coreboot_edk2-gumboz-mrchromebox_20250427.rom"
-        "coreboot_edk2-jelboz360-mrchromebox_20250427.rom"
-        "coreboot_edk2-morphius-mrchromebox_20250427.rom"
-        "coreboot_edk2-vilboz-mrchromebox_20250427.rom"
-        "coreboot_edk2-woomax-mrchromebox_20250427.rom"
-        "coreboot_edk2-dewatt-mrchromebox_20250427.rom"
-        "coreboot_edk2-nipperkin-mrchromebox_20250427.rom"
-        "coreboot_edk2-crystaldrift-mrchromebox_20250427.rom"
-        "coreboot_edk2-frostflow-mrchromebox_20250427.rom"
-        "coreboot_edk2-markarth-mrchromebox_20250427.rom"
-        "coreboot_edk2-skyrim-mrchromebox_20250427.rom"
-        "coreboot_edk2-whiterun-mrchromebox_20250427.rom"
-        )
-
+    - name: Download and verify new/updated ROMs
+      id: sync
+      run: |
+        set -euo pipefail
+        shopt -s nullglob
         changed=false
 
-        for file in "${files[@]}"; do
-        echo "🔄 Syncing $file"
-        max_attempts=5
-        attempt=1
-        success=false
+        while IFS= read -r url; do
+          [ -z "$url" ] && continue
+          file=$(basename "$url")
 
-        while [ $attempt -le $max_attempts ]; do
-            echo "➤ Attempt $attempt for $file"
-            curl -sLO "${base_url}${file}.sha1"
-            curl -sLO "${base_url}${file}"
-
-            # Check SHA1 file format (should contain exactly one line with 'hash  filename')
-            if ! grep -E "^[0-9a-f]{40}  ${file}$" "${file}.sha1" >/dev/null 2>&1; then
-            echo "⚠️  Invalid .sha1 file format for $file"
-            rm -f "$file" "${file}.sha1"
-            sleep 2
-            ((attempt++))
+          # Already have this exact board+date combo; nothing to do.
+          if [ -f "fullrom/$file" ]; then
             continue
+          fi
+
+          board=$(echo "$file" | sed -E 's/^coreboot_edk2-(.+)-mrchromebox_[0-9]{8}\.rom$/\1/')
+          echo "🔄 New/updated ROM for board '$board': $file"
+
+          max_attempts=5
+          attempt=1
+          success=false
+
+          while [ $attempt -le $max_attempts ]; do
+            echo "➤ Attempt $attempt for $file"
+            curl -sL -o "$file" "$url"
+            curl -sL -o "${file}.sha1" "${url}.sha1"
+
+            if ! grep -E "^[0-9a-f]{40}  ${file}$" "${file}.sha1" >/dev/null 2>&1; then
+              echo "⚠️  Invalid .sha1 file format for $file"
+              rm -f "$file" "${file}.sha1"
+              sleep 2
+              ((attempt++))
+              continue
             fi
 
             if sha1sum -c "${file}.sha1" > /dev/null 2>&1; then
-            echo "✅ Verified $file (attempt $attempt)"
-            success=true
-            break
+              echo "✅ Verified $file (attempt $attempt)"
+              success=true
+              break
             else
-            echo "❌ SHA-1 verification failed for $file (attempt $attempt)"
-            rm -f "$file" "${file}.sha1"
-            sleep 2
-            ((attempt++))
+              echo "❌ SHA-1 verification failed for $file (attempt $attempt)"
+              rm -f "$file" "${file}.sha1"
+              sleep 2
+              ((attempt++))
             fi
-        done
+          done
 
-        if ! $success; then
+          rm -f "${file}.sha1"
+
+          if ! $success; then
             echo "Giving up on $file after $max_attempts attempts"
+            rm -f "$file"
             continue
-        fi
+          fi
 
-        if [ ! -f "fullrom/$file" ] || ! cmp -s "$file" "fullrom/$file"; then
-            mv "$file" "fullrom/$file"
-            changed=true
-        else
-            rm "$file"
-        fi
+          # Retire any stale-dated ROM(s) for this board now that the
+          # current one has downloaded and verified successfully.
+          for old in fullrom/coreboot_edk2-"${board}"-mrchromebox_*.rom; do
+            [ -e "$old" ] || continue
+            echo "🗑️  Removing superseded $(basename "$old")"
+            rm -f "$old"
+          done
 
-        rm -f "${file}.sha1"
-        done
+          mv "$file" "fullrom/$file"
+          changed=true
+        done < /tmp/fullrom-urls.txt
 
-        echo "changed=$changed" >> $GITHUB_OUTPUT
+        echo "changed=$changed" >> "$GITHUB_OUTPUT"
 
-
-    - name: Commit updated files
+    - name: Publish updated archive to fullrom-archive branch
       if: steps.sync.outputs.changed == 'true'
       run: |
+        set -euo pipefail
+        tar -C fullrom -cf - . | zstd -19 --long=30 -T0 -f -o fullrom.tar.zst
+        echo "Archive size: $(du -h fullrom.tar.zst | cut -f1)"
+
         git config user.name "github-actions[bot]"
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-        git add fullrom/
-        git commit -m "Sync UEFI Full ROMs from MrChromebox" || echo "No changes to commit"
-        git push
 
-
-
+        # Reset fullrom-archive to a single fresh orphan commit every run so
+        # superseded ROM generations never accumulate in its history.
+        git branch -D fullrom-archive 2>/dev/null || true
+        rm -rf /tmp/archive-wt
+        git worktree add --orphan -b fullrom-archive /tmp/archive-wt
+        cp fullrom.tar.zst /tmp/archive-wt/fullrom.tar.zst
+        git -C /tmp/archive-wt add fullrom.tar.zst
+        git -C /tmp/archive-wt commit -q -m "Full ROM archive $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        git -C /tmp/archive-wt push --force origin HEAD:fullrom-archive
+        git worktree remove --force /tmp/archive-wt

@@ -13,6 +13,15 @@ jobs:
         with:
           fetch-depth: 1
 
+      - name: Fetch current full-ROM archive
+        run: |
+          if git fetch origin fullrom-archive --depth=1 2>/dev/null; then
+            git show FETCH_HEAD:fullrom.tar.zst > fullrom.tar.zst
+            echo "Bundled fullrom.tar.zst ($(du -h fullrom.tar.zst | cut -f1)) into the release"
+          else
+            echo "No fullrom-archive branch yet; release will not include fullrom.tar.zst"
+          fi
+
       - name: Create tar.gz archive safely
         run: |
           repo_name=$(basename "${{ github.repository }}")
@@ -51,6 +60,7 @@ jobs:
             echo "release=false" >> "$GITHUB_OUTPUT"
           else
             echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Publish release if changed
         if: steps.should_release.outputs.release == 'true'

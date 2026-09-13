@@ -24,6 +24,25 @@ This repo uses **GitHub Actions** to:
 
 The source was adapted with help from [proxy-alt](https://github.com/proxy-alt) to support **offline script execution**.
 
+### UEFI Full ROM firmware
+
+The board list and current release/hotfix dates are derived automatically
+from upstream's `sources.sh` + `device-db.sh` (via `download-fullrom.sh`) —
+nothing is hardcoded, so new boards and date bumps show up without any manual
+edits here.
+
+To keep the repository small, the ROM images themselves aren't committed to
+`main` as loose files. They're packaged into a single compressed archive,
+`fullrom.tar.zst`, published on the `fullrom-archive` branch. That branch is
+reset to a single commit on every sync, so superseded ROM generations never
+accumulate — only the current archive is ever kept.
+
+Run `./setup.sh` (or just run `firmware-util.sh`, which calls it
+automatically) to extract the archive into `fullrom/` before flashing. It's
+safe to run repeatedly — it no-ops once `fullrom/` is already up to date.
+The GitHub Release tarball already bundles the current `fullrom.tar.zst`, so
+a fully offline/air-gapped setup only needs that one download.
+
 ---
 
 ## Credits

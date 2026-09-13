@@ -26,6 +26,9 @@ source "$script_dir/sources.sh"
 source "$script_dir/firmware.sh"
 source "$script_dir/functions.sh"
 
+# Ensure fullrom/ is extracted from fullrom.tar.zst before we cd elsewhere
+"$script_dir/setup.sh"
+
 # Run preliminary setup
 cd /tmp
 prelim_setup
