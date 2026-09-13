@@ -209,8 +209,8 @@ function get_cbfstool()
         else
             util_file="cbfstool.tar.gz"
         fi
-        if [ -e "${working_dir}/utils/${util_file}" ]; then
-            mv "${working_dir}/utils/${util_file}" cbfstool.tar.gz
+        if [ -e "${script_dir}/utils/${util_file}" ]; then
+            mv "${script_dir}/utils/${util_file}" cbfstool.tar.gz
             else
             echo_red "${util_file} not found; cannot proceed."
             #restore working dir
@@ -255,8 +255,8 @@ function get_flashrom()
                 util_file="flashrom_ups_int_20241214.tar.gz"
             fi
         fi
-        if [ -e "${working_dir}/utils/${util_file}" ]; then
-            mv "${working_dir}/utils/${util_file}" flashrom.tar.gz
+        if [ -e "${script_dir}/utils/${util_file}" ]; then
+            mv "${script_dir}/utils/${util_file}" flashrom.tar.gz
             else
             echo_red "${util_file} not found; cannot proceed."
             #restore working dir
@@ -304,8 +304,8 @@ function get_gbb_utility()
         else
             util_file="gbb_utility.tar.gz"
         fi
-        if [ -e "${working_dir}/utils/${util_file}" ]; then
-            mv "${working_dir}/utils/${util_file}" gbb_utility.tar.gz
+        if [ -e "${script_dir}/utils/${util_file}" ]; then
+            mv "${script_dir}/utils/${util_file}" gbb_utility.tar.gz
         else
             echo_red "gbb_utility.tar.gz not found; cannot proceed."
             #restore working dir
@@ -340,8 +340,8 @@ function get_ectool()
 
         cd $(dirname ${ectoolcmd})
 
-        if [ -e "${working_dir}/utils/ectool.tar.gz" ]; then
-            mv "${working_dir}/utils/ectool.tar.gz" ectool.tar.gz
+        if [ -e "${script_dir}/utils/ectool.tar.gz" ]; then
+            mv "${script_dir}/utils/ectool.tar.gz" ectool.tar.gz
         else
             echo_red "ectool.tar.gz not found; cannot proceed."
             #restore working dir

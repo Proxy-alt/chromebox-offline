@@ -116,18 +116,18 @@ MrChromebox does not provide any support for running Windows."
     fi
 
     # use local RW_LEGACY image
-    echo_yellow "\nUsing local RW_LEGACY firmware file:\n(./rwl/${rwlegacy_file})"
+    echo_yellow "\nUsing local RW_LEGACY firmware file:\n(${script_dir}/rwl/${rwlegacy_file})"
 
-    if [ ! -f "./rwl/${rwlegacy_file}" ]; then
-        exit_red "Local RW_LEGACY file not found: ./rwl/${rwlegacy_file}"
+    if [ ! -f "${script_dir}/rwl/${rwlegacy_file}" ]; then
+        exit_red "Local RW_LEGACY file not found: ${script_dir}/rwl/${rwlegacy_file}"
         return 1
     fi
 
-    cp "./rwl/${rwlegacy_file}" "${rwlegacy_file}"
+    cp "${script_dir}/rwl/${rwlegacy_file}" "${rwlegacy_file}"
 
     # preferUSB?
     if [ "$preferUSB" = true ]; then
-        local_bootorder="./cbfs/bootorder.usb"
+        local_bootorder="${script_dir}/cbfs/bootorder.usb"
         if [ ! -f "$local_bootorder" ]; then
             echo_red "Local bootorder file not found: $local_bootorder"
         else
@@ -299,7 +299,7 @@ and you need to recover using an external EEPROM programmer. [Y/n] "
     fi
 
     # set source path before changing directories
-    local_fw_path="$(pwd)/fullrom/${coreboot_file}"
+    local_fw_path="${script_dir}/fullrom/${coreboot_file}"
 
     cd /tmp || { exit_red "Error changing to tmp dir; cannot proceed"; return 1; }
 
@@ -493,12 +493,12 @@ function downgrade_touchpad_fw()
             [[ "$wpEnabled" = true ]] && { exit_red "\nHardware write-protect enabled, cannot downgrade touchpad firmware."; return 1; }
 
             # check that the firmware file exists locally
-            [[ -f "./touchpad/${touchpad_eve_fw}" ]] || { exit_red "\nFirmware file not found: ${touchpad_eve_fw}"; return 1; }
+            [[ -f "${script_dir}/touchpad/${touchpad_eve_fw}" ]] || { exit_red "\nFirmware file not found: ${touchpad_eve_fw}"; return 1; }
 
             # flash TP firmware using local pre-verified file
             echo_yellow "\nUsing pre-verified touchpad firmware (${touchpad_eve_fw})"
             echo_green "Flashing touchpad firmware -- do not touch the touchpad while updating!"
-            if ${flashromcmd/${flashrom_programmer}} -p ec:type=tp -i EC_RW -w "./touchpad/${touchpad_eve_fw}" -o /tmp/flashrom.log >/dev/null 2>&1; then
+            if ${flashromcmd/${flashrom_programmer}} -p ec:type=tp -i EC_RW -w "${script_dir}/touchpad/${touchpad_eve_fw}" -o /tmp/flashrom.log >/dev/null 2>&1; then
                 echo_green "Touchpad firmware successfully downgraded."
                 echo_yellow "Please reboot your Pixelbook now."
             else
@@ -528,12 +528,12 @@ function upgrade_touchpad_fw()
             [[ "$wpEnabled" = true ]] && { exit_red "\nHardware write-protect enabled, cannot upgrade touchpad firmware."; return 1; }
 
             # check that the firmware file exists locally
-            [[ -f "./touchpad/${touchpad_eve_fw_stock}" ]] || { exit_red "\nFirmware file not found: ${touchpad_eve_fw_stock}"; return 1; }
+            [[ -f "${script_dir}/touchpad/${touchpad_eve_fw_stock}" ]] || { exit_red "\nFirmware file not found: ${touchpad_eve_fw_stock}"; return 1; }
 
             # flash TP firmware using local pre-verified file
             echo_yellow "\nUsing pre-verified touchpad firmware (${touchpad_eve_fw_stock})"
             echo_green "Flashing touchpad firmware -- do not touch the touchpad while updating!"
-            if ${flashromcmd/${flashrom_programmer}} -p ec:type=tp -i EC_RW -w "./touchpad/${touchpad_eve_fw_stock}" -o /tmp/flashrom.log >/dev/null 2>&1; then
+            if ${flashromcmd/${flashrom_programmer}} -p ec:type=tp -i EC_RW -w "${script_dir}/touchpad/${touchpad_eve_fw_stock}" -o /tmp/flashrom.log >/dev/null 2>&1; then
                 echo_green "Touchpad firmware successfully upgraded."
                 echo_yellow "Please reboot your Pixelbook now."
             else
