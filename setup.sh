@@ -2,8 +2,9 @@
 #
 # Ensures fullrom/ is populated from fullrom.tar.zst, the compressed archive
 # of current UEFI Full ROM images (see .github/workflows/sync-fullrom.yml and
-# the "fullrom-archive" branch). Safe to run every time firmware-util.sh
-# starts: it no-ops if fullrom/ is already up to date with the local archive.
+# the "fullrom-archive" GitHub Release). Safe to run every time
+# firmware-util.sh starts: it no-ops if fullrom/ is already up to date with
+# the local archive.
 #
 # Usage: ./setup.sh
 #
@@ -16,7 +17,7 @@ cd "$script_dir"
 archive="fullrom.tar.zst"
 target="fullrom"
 marker="${target}/.archive-checksum"
-fallback_url="https://raw.githubusercontent.com/Proxy-alt/chromebox-offline/fullrom-archive/fullrom.tar.zst"
+fallback_url="https://github.com/Proxy-alt/chromebox-offline/releases/download/fullrom-archive/fullrom.tar.zst"
 
 checksum_of() {
     sha256sum "$1" 2>/dev/null | cut -d' ' -f1

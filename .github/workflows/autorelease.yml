@@ -15,11 +15,12 @@ jobs:
 
       - name: Fetch current full-ROM archive
         run: |
-          if git fetch origin fullrom-archive --depth=1 2>/dev/null; then
-            git show FETCH_HEAD:fullrom.tar.zst > fullrom.tar.zst
+          url="https://github.com/${{ github.repository }}/releases/download/fullrom-archive/fullrom.tar.zst"
+          if curl -fsSL -o fullrom.tar.zst "$url"; then
             echo "Bundled fullrom.tar.zst ($(du -h fullrom.tar.zst | cut -f1)) into the release"
           else
-            echo "No fullrom-archive branch yet; release will not include fullrom.tar.zst"
+            rm -f fullrom.tar.zst
+            echo "No fullrom-archive release yet; release will not include fullrom.tar.zst"
           fi
 
       - name: Create tar.gz archive safely

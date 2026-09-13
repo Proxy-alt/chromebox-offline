@@ -32,10 +32,11 @@ nothing is hardcoded, so new boards and date bumps show up without any manual
 edits here.
 
 To keep the repository small, the ROM images themselves aren't committed to
-`main` as loose files. They're packaged into a single compressed archive,
-`fullrom.tar.zst`, published on the `fullrom-archive` branch. That branch is
-reset to a single commit on every sync, so superseded ROM generations never
-accumulate — only the current archive is ever kept.
+`main` as loose files (or as a git object at all — GitHub rejects any single
+git object over 100MB). They're packaged into a single compressed archive,
+`fullrom.tar.zst`, published as the sole asset of a stable `fullrom-archive`
+GitHub Release. That asset is replaced in place on every sync, so superseded
+ROM generations never accumulate and repo/history size stays flat.
 
 Run `./setup.sh` (or just run `firmware-util.sh`, which calls it
 automatically) to extract the archive into `fullrom/` before flashing. It's

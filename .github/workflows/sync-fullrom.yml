@@ -12,6 +12,9 @@ on:
 permissions:
   contents: write
 
+env:
+  ARCHIVE_RELEASE_TAG: fullrom-archive
+
 jobs:
   sync-roms:
     runs-on: ubuntu-latest
@@ -23,17 +26,17 @@ jobs:
     - name: Ensure zstd is available
       run: command -v zstd >/dev/null || (sudo apt-get update && sudo apt-get install -y zstd)
 
-    - name: Restore current archive generation from fullrom-archive branch
+    - name: Restore current archive generation from the fullrom-archive release
       run: |
         set -euo pipefail
         mkdir -p fullrom
-        if git fetch origin fullrom-archive 2>/dev/null; then
+        url="https://github.com/${{ github.repository }}/releases/download/${ARCHIVE_RELEASE_TAG}/fullrom.tar.zst"
+        if curl -fsSL -o fullrom.tar.zst "$url"; then
           echo "Restoring previous fullrom.tar.zst to diff against"
-          git show FETCH_HEAD:fullrom.tar.zst > fullrom.tar.zst
           zstd -dc --long=30 fullrom.tar.zst | tar -C fullrom -xf -
           echo "Restored $(ls fullrom | wc -l) existing ROM(s)"
         else
-          echo "No fullrom-archive branch yet; starting fresh"
+          echo "No fullrom-archive release yet; starting fresh"
         fi
 
     - name: Resolve current board/ROM list from sources.sh + device-db.sh
@@ -118,23 +121,22 @@ jobs:
 
         echo "changed=$changed" >> "$GITHUB_OUTPUT"
 
-    - name: Publish updated archive to fullrom-archive branch
+    - name: Publish updated archive to the fullrom-archive release
       if: steps.sync.outputs.changed == 'true'
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
         set -euo pipefail
         tar -C fullrom -cf - . | zstd -19 --long=30 -T0 -f -o fullrom.tar.zst
         echo "Archive size: $(du -h fullrom.tar.zst | cut -f1)"
 
-        git config user.name "github-actions[bot]"
-        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-        # Reset fullrom-archive to a single fresh orphan commit every run so
-        # superseded ROM generations never accumulate in its history.
-        git branch -D fullrom-archive 2>/dev/null || true
-        rm -rf /tmp/archive-wt
-        git worktree add --orphan -b fullrom-archive /tmp/archive-wt
-        cp fullrom.tar.zst /tmp/archive-wt/fullrom.tar.zst
-        git -C /tmp/archive-wt add fullrom.tar.zst
-        git -C /tmp/archive-wt commit -q -m "Full ROM archive $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-        git -C /tmp/archive-wt push --force origin HEAD:fullrom-archive
-        git worktree remove --force /tmp/archive-wt
+        # A GitHub Release asset isn't a git object, so it isn't subject to
+        # git's 100MB per-object limit and never touches repo history/size —
+        # each run just replaces the one asset on a stable release tag.
+        if ! gh release view "$ARCHIVE_RELEASE_TAG" >/dev/null 2>&1; then
+          gh release create "$ARCHIVE_RELEASE_TAG" \
+            --title "Full ROM Archive (auto-updated)" \
+            --notes "Compressed archive of the current UEFI Full ROM images for every supported board. Auto-updated by the Sync UEFI Full ROMs workflow; extract with setup.sh." \
+            --target "${{ github.sha }}"
+        fi
+        gh release upload "$ARCHIVE_RELEASE_TAG" fullrom.tar.zst --clobber
