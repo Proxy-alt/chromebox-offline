@@ -40,8 +40,13 @@ jobs:
       - name: Fetch latest release asset SHA256
         id: latest_hash
         run: |
-          latest_asset_url=$(curl -s https://api.github.com/repos/${{ github.repository }}/releases/latest \
-            | jq -r '.assets[] | select(.name | endswith(".tar.gz")) | .browser_download_url')
+          # Look specifically for the most recent release-YYYY-MM-DD release
+          # (by tag prefix), not just whatever GitHub considers "latest" —
+          # the fullrom-archive release (a different kind of release, see
+          # sync-fullrom.yml) would otherwise be mistaken for it and has no
+          # .tar.gz asset at all.
+          latest_asset_url=$(curl -s "https://api.github.com/repos/${{ github.repository }}/releases" \
+            | jq -r '[.[] | select(.tag_name | startswith("release-"))] | .[0].assets[]? | select(.name | endswith(".tar.gz")) | .browser_download_url')
 
           if [ -z "$latest_asset_url" ]; then
             echo "No valid asset URL found." >&2
@@ -63,12 +68,17 @@ jobs:
             echo "release=true" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Compute release date
+        if: steps.should_release.outputs.release == 'true'
+        id: release_date
+        run: echo "today=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+
       - name: Publish release if changed
         if: steps.should_release.outputs.release == 'true'
         uses: softprops/action-gh-release@v1
         with:
-          tag_name: "release-$(date +%Y-%m-%d)"
-          name: "Release $(date +%Y-%m-%d)"
+          tag_name: "release-${{ steps.release_date.outputs.today }}"
+          name: "Release ${{ steps.release_date.outputs.today }}"
           body: |
             New release. SHA256: ${{ steps.current_hash.outputs.sha256 }}
           files: |
