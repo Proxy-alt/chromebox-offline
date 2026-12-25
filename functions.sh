@@ -98,7 +98,6 @@ tgl=('chronicler' 'collis' 'copano' 'delbin' 'drobit' 'eldrid' 'elemi' 'lillipup
 adl=('anahera' 'aurash' 'brya' 'banshee' 'constitution' 'crota' 'crota360' 'dochi' 'felwinter' 'gimble' \
      'gladios' 'intrepid' 'kano' 'kinox' 'kuldax' 'lisbon' 'marasov' 'mithrax' 'moli' 'omnigul' 'omniknight' \
      'osiris' 'primus' 'redrix' 'redrix4es' 'taeko' 'taniks' 'tarlo' 'vell' 'volmar' 'zavala')
-adl_2=('aurash' 'banshee' 'constitution' 'gimble' 'gladios' 'intrepid' 'kinox' 'kuldax' 'lisbon' 'marasov' 'moli' 'omnigul')
 adl_n=('anraggar' 'anraggar360' 'craask' 'craaskana' 'craaskbowl' 'craaskino' 'craaskov' 'craaskvin' 'craasneto' \
      'craaswell' 'joxer' 'joxero' 'nereid' 'nirwin' 'nivviks' 'pujjo1e' 'pujjo' 'pujjoga' 'pujjogatwin' 'pujjoflex' \
      'pujjoteen' 'pujjoteen15w' 'quandiso' 'quandiso360' 'riven' 'rudriks' 'uldren' 'uldren360' 'xivu' 'xivu360' \
@@ -117,7 +116,7 @@ UEFI_ROMS=($(printf "%s " "${hsw_boxes[@]}" "${hsw_books[@]}" "${bdw_boxes[@]}" 
     "${bdw_books[@]}" "${baytrail[@]}" "${snb_ivb[@]}" "${braswell[@]}" \
     "${skylake[@]}" "${kbl[@]}" "${purism[@]}" "${str[@]}" "${cml[@]}" \
     "${glk[@]}" "${apl[@]}" "${tgl[@]}" "${jsl[@]}" "${adl[@]}" "${adl_n[@]}" \
-    "${pco[@]}" "${czn[@]}" "${mdn[@]}" ))
+    "${pco[@]}" "${czn[@]}" "${mdn[@]}" "${mtl[@]}" ))
 eol_devices=($(printf "%s " "${hsw_boxes[@]}" "${hsw_books[@]}" "${bdw_boxes[@]}" \
         "${bdw_books[@]}" "${baytrail[@]}" "${snb_ivb[@]}" "${braswell[@]}" "${skylake[@]}" ))
 
@@ -197,39 +196,11 @@ function list_usb_devices()
 ################
 function get_cbfstool()
 {
-    if [ ! -f ${cbfstoolcmd} ]; then
-        working_dir=$(pwd)
+    [ -f "${cbfstoolcmd}" ] && return 0
 
-        cd $(dirname ${cbfstoolcmd})
-
-        #echo_yellow "Downloading cbfstool utility"
-        util_file=""
-        if [[ "$isMusl" = true ]]; then
-            util_file="cbfstool-musl.tar.gz"
-        else
-            util_file="cbfstool.tar.gz"
-        fi
-        if [ -e "${script_dir}/utils/${util_file}" ]; then
-            mv "${script_dir}/utils/${util_file}" cbfstool.tar.gz
-            else
-            echo_red "${util_file} not found; cannot proceed."
-            #restore working dir
-            cd ${working_dir}
-            return 1
-        fi
-        tar -zxf cbfstool.tar.gz --no-same-owner
-        if [ $? -ne 0 ]; then
-            echo_red "Error extracting cbfstool; cannot proceed."
-            #restore working dir
-            cd ${working_dir}
-            return 1
-        fi
-        #set +x
-        chmod +x cbfstool
-        #restore working dir
-        cd ${working_dir}
-    fi
-    return 0
+    local util_file="cbfstool.tar.gz"
+    [[ "$isMusl" = true ]] && util_file="cbfstool-musl.tar.gz"
+    extract_tool "$util_file" cbfstool "$(dirname "${cbfstoolcmd}")"
 }
 
 
@@ -239,43 +210,19 @@ function get_cbfstool()
 function get_flashrom()
 {
     if [ ! -f "${flashromcmd}" ]; then
-        working_dir=$(pwd)
-
-        cd $(dirname ${flashromcmd})
-
-        util_file=""
+        local util_file
         if [[ "$isChromeOS" = true ]]; then
             #needed to avoid dependencies not found on older ChromeOS
             util_file="flashrom_old.tar.gz"
+        elif [[ "$isMusl" = true ]]; then
+            util_file="flashrom-musl.tar.gz"
         else
-            flashrom_programmer="${flashrom_programmer} --use-first-chip"
-            if [[ "$isMusl" = true ]]; then
-                util_file="flashrom-musl.tar.gz"
-            else
-                util_file="flashrom_ups_int_20241214.tar.gz"
-            fi
+            util_file="flashrom_ups_int_20241214.tar.gz"
         fi
-        if [ -e "${script_dir}/utils/${util_file}" ]; then
-            mv "${script_dir}/utils/${util_file}" flashrom.tar.gz
-            else
-            echo_red "${util_file} not found; cannot proceed."
-            #restore working dir
-            cd "${working_dir}" 
-            return 1
-        fi
-
-        if ! tar -zxf flashrom.tar.gz --no-same-owner; then
-            echo_red "Error extracting flashrom; cannot proceed."
-            #restore working dir
-            cd "${working_dir}"
-            return 1
-        fi
-        #set +x
-        chmod +x flashrom
-
-        #restore working dir
-        cd "${working_dir}"
+        extract_tool "$util_file" flashrom "$(dirname "${flashromcmd}")" || return 1
     fi
+    # applies whether or not flashrom was already unpacked by an earlier run
+    [[ "$isChromeOS" = false ]] && flashrom_programmer="${flashrom_programmer} --use-first-chip"
     #check if flashrom supports --noverify-all
     if ${flashromcmd} -h | grep -q "noverify-all" ; then
         export noverify="-N"
@@ -293,38 +240,11 @@ function get_flashrom()
 ###################
 function get_gbb_utility()
 {
-    if [ ! -f ${gbbutilitycmd} ]; then
-        working_dir=$(pwd)
+    [ -f "${gbbutilitycmd}" ] && return 0
 
-        cd $(dirname ${gbbutilitycmd})
-
-        util_file=""
-        if [[ "$isMusl" = true ]]; then
-            util_file="gbb_utility-musl.tar.gz"
-        else
-            util_file="gbb_utility.tar.gz"
-        fi
-        if [ -e "${script_dir}/utils/${util_file}" ]; then
-            mv "${script_dir}/utils/${util_file}" gbb_utility.tar.gz
-        else
-            echo_red "gbb_utility.tar.gz not found; cannot proceed."
-            #restore working dir
-            cd ${working_dir}
-            return 1
-        fi
-        tar -zxf gbb_utility.tar.gz
-        if [ $? -ne 0 ]; then
-            echo_red "Error extracting gbb_utility; cannot proceed."
-            #restore working dir
-            cd ${working_dir}
-            return 1
-        fi
-        #set +x
-        chmod +x gbb_utility
-        #restore working dir
-        cd ${working_dir}
-    fi
-    return 0
+    local util_file="gbb_utility.tar.gz"
+    [[ "$isMusl" = true ]] && util_file="gbb_utility-musl.tar.gz"
+    extract_tool "$util_file" gbb_utility "$(dirname "${gbbutilitycmd:-/tmp/gbb_utility}")"
 }
 
 ##############
@@ -335,32 +255,8 @@ function get_ectool()
     # Regardless if running under ChromeOS or Linux, can put ectool
     # in same place as cbfstool
     ectoolcmd="$(dirname $cbfstoolcmd)/ectool"
-    if [ ! -f ${ectoolcmd} ]; then
-        working_dir=$(pwd)
-
-        cd $(dirname ${ectoolcmd})
-
-        if [ -e "${script_dir}/utils/ectool.tar.gz" ]; then
-            mv "${script_dir}/utils/ectool.tar.gz" ectool.tar.gz
-        else
-            echo_red "ectool.tar.gz not found; cannot proceed."
-            #restore working dir
-            cd ${working_dir}
-            return 1
-        fi
-        tar -zxf ectool.tar.gz
-        if [ $? -ne 0 ]; then
-            echo_red "Error extracting ectool; cannot proceed."
-            #restore working dir
-            cd ${working_dir}
-            return 1
-        fi
-        #set +x
-        chmod +x ectool
-        #restore working dir
-        cd ${working_dir}
-    fi
-    return 0
+    [ -f "${ectoolcmd}" ] && return 0
+    extract_tool ectool.tar.gz ectool "$(dirname "${ectoolcmd}")"
 }
 
 ##################################################
@@ -416,9 +312,9 @@ if [ $? -ne 0 ]; then
     echo_red "Required package 'tar' not found; cannot continue.  Please install and try again."
     return 1
 fi
-which md5sum > /dev/null 2>&1
+which sha256sum > /dev/null 2>&1
 if [ $? -ne 0 ]; then
-    echo_red "Required package 'md5sum' not found; cannot continue.  Please install and try again."
+    echo_red "Required package 'sha256sum' not found; cannot continue.  Please install and try again."
     return 1
 fi
 
@@ -490,7 +386,7 @@ if ldd /bin/sh 2>/dev/null | grep -q musl; then
 fi
 
 #get required tools
-echo -e "\nDownloading required tools..."
+echo -e "\nUnpacking required tools..."
 
 if ! get_cbfstool; then
     echo_red "Unable to download cbfstool utility; cannot continue"
@@ -640,6 +536,25 @@ fi
 
 diagnostic_report_set _hwid "$_hwid"
 diagnostic_report_set boardName "$boardName"
+
+identify_device
+return 0
+}
+
+
+###################
+# Identify Device #
+###################
+
+# true if $device is one of the arguments
+function device_in()
+{
+    [[ " $* " == *" $device "* ]]
+}
+
+# Sets the device description and family flags from $_hwid and $device
+function identify_device()
+{
 
 case "${_hwid}" in
     AKALI*)                 _x='KBL|Acer Chromebook 13 / Spin 13' ; device="nami";;
@@ -1041,6 +956,12 @@ case "${_hwid}" in
     *)                      _x='UNK|ERROR: unknown or unidentifiable device' ;;
 esac
 
+# boards missing from the list above are identified from device-db.sh
+from_db=false
+if [[ "$_x" = UNK* ]] && db_identify; then
+    from_db=true
+fi
+
 diagnostic_report_set device "$device"
 
 deviceCpuType=$(echo $_x | cut -d\| -f1)
@@ -1067,7 +988,7 @@ JSL) deviceCpuType="Intel JasperLake" ;;
 TGL) deviceCpuType="Intel TigerLake" ;;
 ADL) deviceCpuType="Intel AlderLake/RaptorLake-U/P" ;;
 ADN) deviceCpuType="Intel AlderLake-N" ;;
-TWN) deviceCpuType="Intel Twinlake" ;;
+TWN|TWL) deviceCpuType="Intel Twinlake" ;;
 MTL) deviceCpuType="Intel Meteorlake" ;;
 STR) deviceCpuType="AMD StoneyRidge" ;;
 PCO) deviceCpuType="AMD Picasso" ;;
@@ -1078,35 +999,35 @@ esac
 
 diagnostic_report_set deviceCpuType.Name "$deviceCpuType"
 
-[[ "${hsw_boxes[@]}" =~ "$device" ]] && isHswBox=true
-[[ "${hsw_books[@]}" =~ "$device" ]] && isHswBook=true
+device_in "${hsw_boxes[@]}" && isHswBox=true
+device_in "${hsw_books[@]}" && isHswBook=true
 [[  "$isHswBox" = true || "$isHswBook" = true ]] && isHsw=true
-[[ "${bdw_boxes[@]}" =~ "$device" ]] && isBdwBox=true
-[[ "${bdw_books[@]}" =~ "$device" ]] && isBdwBook=true
+device_in "${bdw_boxes[@]}" && isBdwBox=true
+device_in "${bdw_books[@]}" && isBdwBook=true
 [[  "$isBdwBox" = true || "$isBdwBook" = true ]] && isBdw=true
-[[ "${baytrail[@]}" =~ "$device" ]] && isByt=true
-[[ "${braswell[@]}" =~ "$device" ]] && isBsw=true
-[[ "${skylake[@]}" =~ "$device" ]] && isSkl=true
-[[ "${snb_ivb[@]}" =~ "$device" ]] && isSnbIvb=true
-[[ "${apl[@]}" =~ "$device" ]] && isApl=true
-[[ "${kbl_rwl_18[@]}" =~ "$device" ]] && kbl_use_rwl18=true
-[[ "${kbl[@]}" =~ "$device" ]] && isKbl=true
-[[ "${glk[@]}" =~ "$device" ]] && isGlk=true
-[[ "${str[@]}" =~ "$device" ]] && isStr=true
-[[ "${whl[@]}" =~ "$device" ]] && isWhl=true
-[[ "${cml[@]}" =~ "$device" ]] && isCml=true
-[[ "${pco[@]}" =~ "$device" ]] && isPco=true
-[[ "${czn[@]}" =~ "$device" ]] && isCzn=true
-[[ "${mdn[@]}" =~ "$device" ]] && isMdn=true
-[[ "${jsl[@]}" =~ "$device" ]] && isJsl=true
-[[ "${tgl[@]}" =~ "$device" ]] && isTgl=true
-[[ "${adl[@]}" =~ "$device" ]] && isAdl=true
-[[ "${adl_2[@]}" =~ "$device" ]] && isAdl_2=true
-[[ "${adl_n[@]}" =~ "$device" ]] && isAdlN=true
-[[ "${mtl[@]}" =~ "$device" ]] && isMtl=true
-[[ "${cml_boxes[@]}" =~ "$device" ]] && isCmlBox=true
-[[ "${cml_books[@]}" =~ "$device" ]] && isCmlBook=true
-[[ "${UEFI_ROMS[@]}" =~ "$device" ]] && hasUEFIoption=true
+device_in "${baytrail[@]}" && isByt=true
+device_in "${braswell[@]}" && isBsw=true
+device_in "${skylake[@]}" && isSkl=true
+device_in "${snb_ivb[@]}" && isSnbIvb=true
+device_in "${apl[@]}" && isApl=true
+device_in "${kbl_rwl_18[@]}" && kbl_use_rwl18=true
+device_in "${kbl[@]}" && isKbl=true
+device_in "${glk[@]}" && isGlk=true
+device_in "${str[@]}" && isStr=true
+device_in "${whl[@]}" && isWhl=true
+device_in "${cml[@]}" && isCml=true
+device_in "${pco[@]}" && isPco=true
+device_in "${czn[@]}" && isCzn=true
+device_in "${mdn[@]}" && isMdn=true
+device_in "${jsl[@]}" && isJsl=true
+device_in "${tgl[@]}" && isTgl=true
+device_in "${adl[@]}" && isAdl=true
+[[ "$(db_field 4)" == *adl_fixed_rwl* ]] && isAdl_2=true
+device_in "${adl_n[@]}" && isAdlN=true
+device_in "${mtl[@]}" && isMtl=true
+device_in "${cml_boxes[@]}" && isCmlBox=true
+device_in "${cml_books[@]}" && isCmlBook=true
+device_in "${UEFI_ROMS[@]}" && hasUEFIoption=true
 [[ "$isHsw" = true || "$isBdw" = true || "$isByt" = true || "$isBsw" = true \
     || "$isSkl" = true || "$isSnbIvb" = true || "$isApl" = true \
     || "$isKbl" = true || "$isStr" = true || "$isWhl" = true \
@@ -1122,7 +1043,12 @@ diagnostic_report_set deviceCpuType.Name "$deviceCpuType"
     || "$isCzn" = true || "$isMdn" = true || "$isAdlN" = true  \
     || "$isMtl" = true ]] && hasCR50=true
 [[ "$device" = "rammus" || "$isGlk" = true ]] && useAltfwStd=true
-[[ "${eol_devices[@]}" =~ "$device" ]] && isEOL=true || isEOL=false
+device_in "${eol_devices[@]}" && isEOL=true || isEOL=false
+
+# the lists don't cover this board: go by its device-db entry
+if [[ "$from_db" = true || ( "$isUnsupported" = true && -n "$(db_field 2)" ) ]]; then
+    db_family_flags
+fi
 
 diagnostic_report_set hasUEFIoption "$hasUEFIoption"
 

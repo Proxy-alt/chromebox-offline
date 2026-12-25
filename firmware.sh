@@ -68,7 +68,7 @@ function flash_rwlegacy()
     elif [ "$isGlk" = true ]; then
         rwlegacy_file=$rwl_altfw_glk
     elif [ "$isAdl_2" = true ]; then
-        rwlegacy_file=$rwl_altfw_adl_2
+        rwlegacy_file=$rwl_altfw_adl_fixed
     elif [ "$isAdl" = true ]; then
         rwlegacy_file=$rwl_altfw_adl
     elif [ "$isAdlN" = true ]; then
@@ -118,18 +118,20 @@ MrChromebox does not provide any support for running Windows."
     # use local RW_LEGACY image
     echo_yellow "\nUsing local RW_LEGACY firmware file:\n(${script_dir}/rwl/${rwlegacy_file})"
 
-    if [ ! -f "${script_dir}/rwl/${rwlegacy_file}" ]; then
-        exit_red "Local RW_LEGACY file not found: ${script_dir}/rwl/${rwlegacy_file}"
+    if ! verify_file "${script_dir}/rwl/${rwlegacy_file}"; then
+        exit_red "Local RW_LEGACY file is missing or corrupt: ${script_dir}/rwl/${rwlegacy_file}"
         return 1
     fi
 
-    cp "${script_dir}/rwl/${rwlegacy_file}" "${rwlegacy_file}"
+    cp "${script_dir}/rwl/${rwlegacy_file}" "${rwlegacy_file}" || {
+        exit_red "Failed to copy firmware to /tmp"; return 1
+    }
 
     # preferUSB?
     if [ "$preferUSB" = true ]; then
         local_bootorder="${script_dir}/cbfs/bootorder.usb"
-        if [ ! -f "$local_bootorder" ]; then
-            echo_red "Local bootorder file not found: $local_bootorder"
+        if ! verify_file "$local_bootorder"; then
+            echo_red "Local bootorder file is missing or corrupt: $local_bootorder"
         else
             echo_yellow "Injecting local bootorder file: $local_bootorder"
             ${cbfstoolcmd} "${rwlegacy_file}" remove -n bootorder > /dev/null 2>&1
@@ -203,7 +205,7 @@ OS; ${currOS} will no longer be bootable. See https://mrchromebox.tech/#faq"
     fi
 
     # PCO boot device notice
-    if [[ "$isPCO" = true && ! -d /sys/firmware/efi ]]; then
+    if [[ "$isPco" = true && ! -d /sys/firmware/efi ]]; then
         echo_yellow "
 NOTE: Booting from eMMC on AMD Picasso-based devices does not currently work --
 only NVMe, SD and USB. If you have a device with eMMC storage you will not be
@@ -214,63 +216,24 @@ able to boot from it after installing the UEFI Full ROM firmware."
     fi
 
     #determine correct file
-    eval coreboot_file="$`echo "coreboot_uefi_${device}"`"
-
-    #rammus special case (upgrade from older UEFI firmware)
-    if [ "$device" = "rammus" ]; then
-        echo -e ""
-        echo_yellow "Unable to determine Chromebook model"
-        echo -e "Because of your current firmware, I'm unable to
-determine the exact mode of your Chromebook.  Are you using
-an Asus C425 (LEONA) or Asus C433/C434 (SHYVANA)?
-"
-        REPLY=""
-        while [[ "$REPLY" != "L" && "$REPLY" != "l" && "$REPLY" != "S" && "$REPLY" != "s"  ]]
-        do
-            read -rep "Enter 'L' for LEONA, 'S' for SHYVANA: "
-            if [[ "$REPLY" = "S" || "$REPLY" = "s" ]]; then
-                coreboot_file=${coreboot_uefi_shyvana}
-            else
-                coreboot_file=${coreboot_uefi_leona}
-            fi
-        done
+    if [[ ! -f "$fullrom_archive" ]]; then
+        exit_red "Firmware archive not found: $fullrom_archive"; return 1
     fi
-
-    #coral special case (variant not correctly identified)
-    if [ "$device" = "coral" ]; then
-        echo -e ""
-        echo_yellow "Unable to determine correct Chromebook model"
-        echo -e "Because of your current firmware, I'm unable to determine the exact mode of your Chromebook.
-Please select the number for the correct option from the list below:"
-
-        coral_boards=(
-            "ASTRONAUT (Acer Chromebook 11 [C732])"
-            "BABYMEGA (Asus Chromebook C223NA)"
-            "BABYTIGER (Asus Chromebook C523NA)"
-            "BLACKTIP (CTL Chromebook NL7/NL7T)"
-            "BLUE (Acer Chromebook 15 [CB315])"
-            "BRUCE (Acer Chromebook Spin 15 [CP315])"
-            "EPAULETTE (Acer Chromebook 514)"
-            "LAVA (Acer Chromebook Spin 11 [CP311])"
-            "NASHER (Dell Chromebook 11 5190)"
-            "NASHER360 (Dell Chromebook 11 5190 2-in-1)"
-            "RABBID (Asus Chromebook C423)"
-            "ROBO (Lenovo 100e Chromebook)"
-            "ROBO360 (Lenovo 500e Chromebook)"
-            "SANTA (Acer Chromebook 11 [CB311-8H])"
-            "WHITETIP (CTL Chromebook J41/J41T)"
-            )
-
-        select board in "${coral_boards[@]}"; do
-            board=$(echo ${board,,} | cut -f1 -d ' ')
-            eval coreboot_file=$`echo "coreboot_uefi_${board}"`
-            break;
-        done
+    echo_yellow "Reading the bundled firmware index..."
+    if ! fullrom_index; then
+        exit_red "$fullrom_archive is damaged or has no checksum index; get a current release."; return 1
     fi
+    coreboot_file=$(fullrom_file_for "$(rom_board)")
 
     # ensure we have a file to flash
     if [[ "$coreboot_file" = "" ]]; then
         exit_red "The script does not currently have a firmware file for your device (${device^^}); cannot continue."; return 1
+    fi
+
+    # unpack and verify it now, before anything on the device is touched
+    echo_yellow "Unpacking and verifying ${coreboot_file}"
+    if ! fullrom_extract "$coreboot_file" /tmp; then
+        exit_red "${coreboot_file} failed verification; cannot continue."; return 1
     fi
 
     #extract device serial if present in cbfs
@@ -298,19 +261,7 @@ and you need to recover using an external EEPROM programmer. [Y/n] "
         [ $? -ne 0 ] && return 1
     fi
 
-    # set source path before changing directories
-    local_fw_path="${script_dir}/fullrom/${coreboot_file}"
-
     cd /tmp || { exit_red "Error changing to tmp dir; cannot proceed"; return 1; }
-
-    echo_yellow "\nUsing local Full ROM firmware\n(${local_fw_path})"
-    if [ ! -f "$local_fw_path" ]; then
-        exit_red "Local firmware not found: $local_fw_path"; return 1
-    fi
-    
-    cp "$local_fw_path" "${coreboot_file}" || {
-        exit_red "Failed to copy firmware to /tmp"; return 1
-    }
 
     #persist serial number?
     if [ -f /tmp/serial.txt ]; then
@@ -493,10 +444,10 @@ function downgrade_touchpad_fw()
             [[ "$wpEnabled" = true ]] && { exit_red "\nHardware write-protect enabled, cannot downgrade touchpad firmware."; return 1; }
 
             # check that the firmware file exists locally
-            [[ -f "${script_dir}/touchpad/${touchpad_eve_fw}" ]] || { exit_red "\nFirmware file not found: ${touchpad_eve_fw}"; return 1; }
+            verify_file "${script_dir}/touchpad/${touchpad_eve_fw}" || { exit_red "\nFirmware file is missing or corrupt: ${touchpad_eve_fw}"; return 1; }
 
-            # flash TP firmware using local pre-verified file
-            echo_yellow "\nUsing pre-verified touchpad firmware (${touchpad_eve_fw})"
+            # flash TP firmware from the local, verified file
+            echo_yellow "\nUsing verified touchpad firmware (${touchpad_eve_fw})"
             echo_green "Flashing touchpad firmware -- do not touch the touchpad while updating!"
             if ${flashromcmd/${flashrom_programmer}} -p ec:type=tp -i EC_RW -w "${script_dir}/touchpad/${touchpad_eve_fw}" -o /tmp/flashrom.log >/dev/null 2>&1; then
                 echo_green "Touchpad firmware successfully downgraded."
@@ -528,10 +479,10 @@ function upgrade_touchpad_fw()
             [[ "$wpEnabled" = true ]] && { exit_red "\nHardware write-protect enabled, cannot upgrade touchpad firmware."; return 1; }
 
             # check that the firmware file exists locally
-            [[ -f "${script_dir}/touchpad/${touchpad_eve_fw_stock}" ]] || { exit_red "\nFirmware file not found: ${touchpad_eve_fw_stock}"; return 1; }
+            verify_file "${script_dir}/touchpad/${touchpad_eve_fw_stock}" || { exit_red "\nFirmware file is missing or corrupt: ${touchpad_eve_fw_stock}"; return 1; }
 
-            # flash TP firmware using local pre-verified file
-            echo_yellow "\nUsing pre-verified touchpad firmware (${touchpad_eve_fw_stock})"
+            # flash TP firmware from the local, verified file
+            echo_yellow "\nUsing verified touchpad firmware (${touchpad_eve_fw_stock})"
             echo_green "Flashing touchpad firmware -- do not touch the touchpad while updating!"
             if ${flashromcmd/${flashrom_programmer}} -p ec:type=tp -i EC_RW -w "${script_dir}/touchpad/${touchpad_eve_fw_stock}" -o /tmp/flashrom.log >/dev/null 2>&1; then
                 echo_green "Touchpad firmware successfully upgraded."
@@ -1033,7 +984,7 @@ function show_header() {
         curr_yy=$(echo $fwDate | cut -f 3 -d '/')
         curr_mm=$(echo $fwDate | cut -f 1 -d '/')
         curr_dd=$(echo $fwDate | cut -f 2 -d '/')
-        eval coreboot_file=$`echo "coreboot_uefi_${device}"`
+        coreboot_file=$(fullrom_file_for "$(rom_board)")
         date=$(echo $coreboot_file | grep -o "mrchromebox.*" | cut -f 2 -d '_' | cut -f 1 -d '.')
         uefi_yy=$(echo $date | cut -c1-4)
         uefi_mm=$(echo $date | cut -c5-6)

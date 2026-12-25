@@ -25,9 +25,12 @@ echo -e "\nMrChromebox Firmware Utility Script (Offline Mode) starting up"
 source "$script_dir/sources.sh"
 source "$script_dir/firmware.sh"
 source "$script_dir/functions.sh"
+source "$script_dir/device-db.sh"
+source "$script_dir/offline.sh"
 
-# Ensure fullrom/ is extracted from fullrom.tar.zst before we cd elsewhere
-"$script_dir/setup.sh"
+# Fetch the Full ROM archive if the payload didn't ship it
+"$script_dir/setup.sh" || echo "Continuing without Full ROM firmware." >&2
+rm -f "$fullrom_sums"
 
 # Run preliminary setup
 cd /tmp

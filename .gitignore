@@ -1,4 +1,4 @@
-# Full ROM payload is distributed as a single compressed archive on the
-# fullrom-archive branch and extracted locally by setup.sh — see README.
+# Full ROM images are distributed as one compressed archive on the
+# fullrom-archive release — see README.
 /fullrom/
 /fullrom.tar.zst

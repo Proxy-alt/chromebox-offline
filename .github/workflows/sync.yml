@@ -1,0 +1,76 @@
+name: Sync from MrChromebox
+
+on:
+  schedule:
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync
+
+jobs:
+  assets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sync scripts and binaries
+        run: scripts/sync-assets.sh
+
+      - name: Commit changes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A sources.sh device-db.sh download-fullrom.sh utils rwl touchpad cbfs
+          if ! git diff --cached --quiet; then
+            git commit -m "Sync from MrChromebox"
+          elif (( $(date +%s) - $(git log -1 --format=%ct) > 45 * 86400 )); then
+            # GitHub disables scheduled workflows after 60 days without activity
+            git commit --allow-empty -m "Keep scheduled workflows active"
+          else
+            exit 0
+          fi
+          git push
+
+  fullrom:
+    needs: assets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Restore the published ROM set
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/roms"
+          if gh release view fullrom-archive >/dev/null 2>&1; then
+            gh release download fullrom-archive --pattern fullrom.tar.zst --dir "$RUNNER_TEMP"
+            zstd -dc --long=30 "$RUNNER_TEMP/fullrom.tar.zst" | tar -C "$RUNNER_TEMP/roms" -xf -
+            rm "$RUNNER_TEMP/fullrom.tar.zst"
+          fi
+
+      - name: Sync and verify ROMs
+        run: scripts/sync-fullrom.sh "$RUNNER_TEMP/roms" "$RUNNER_TEMP/fullrom.tar.zst"
+
+      - name: Publish the archive if it changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -f "$RUNNER_TEMP/fullrom.tar.zst" ] || exit 0
+          if ! gh release view fullrom-archive >/dev/null 2>&1; then
+            gh release create fullrom-archive --latest=false \
+              --title "Full ROM Archive (auto-updated)" \
+              --notes "Current UEFI Full ROM images with their checksums."
+          fi
+          gh release upload fullrom-archive "$RUNNER_TEMP/fullrom.tar.zst" --clobber
+
+  # called directly: pushes made by the workflow token don't trigger workflows
+  release:
+    needs: [assets, fullrom]
+    if: ${{ !cancelled() && needs.assets.result == 'success' }}
+    uses: ./.github/workflows/release.yml

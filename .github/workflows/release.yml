@@ -1,0 +1,52 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Check the payload
+        run: scripts/check.sh
+
+      - name: Release if the repository or ROM archive changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          rom=none
+          if gh release view fullrom-archive >/dev/null 2>&1; then
+            gh release download fullrom-archive --pattern fullrom.tar.zst
+            rom=$(sha256sum fullrom.tar.zst | cut -d' ' -f1)
+            # devices refuse ROMs from an archive without checksums; don't ship one
+            zstd -dc --long=30 fullrom.tar.zst | tar -xOf - ./SHA256SUMS >/dev/null
+          fi
+          fingerprint="Fingerprint: $(git rev-parse 'HEAD^{tree}')-$rom"
+
+          last=$(gh release list --limit 30 --json tagName \
+            --jq '[.[] | select(.tagName | startswith("release-"))][0].tagName // empty')
+          if [ -n "$last" ] && gh release view "$last" --json body --jq .body | grep -qF "$fingerprint"; then
+            echo "Nothing new since $last"
+            exit 0
+          fi
+
+          asset="$RUNNER_TEMP/${GITHUB_REPOSITORY##*/}-current.tar.gz"
+          tar -czf "$asset" --exclude=./.git --exclude=./.github .
+          tag="release-$(date -u +%Y-%m-%d)"
+          if gh release view "$tag" >/dev/null 2>&1; then tag="$tag.$GITHUB_RUN_ID"; fi
+          gh release create "$tag" "$asset" --latest --target "$(git rev-parse HEAD)" \
+            --title "Release ${tag#release-}" --notes "$fingerprint"
